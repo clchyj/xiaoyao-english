@@ -23,6 +23,7 @@
 import { ref, provide, onMounted } from 'vue'
 import { appState, appStore } from './stores/app'
 import { initSDKs } from './utils/sdk-loader'
+import { loadAsrConfig } from './utils'
 import AvatarArea from './components/AvatarArea.vue'
 import InputPanel from './components/InputPanel.vue'
 import ChatHistory from './components/ChatHistory.vue'
@@ -44,6 +45,14 @@ onMounted(async () => {
 
   // 加载聊天历史
   appStore.loadChatHistory()
+
+  // 加载已保存的ASR配置
+  const asrConfig = loadAsrConfig()
+  if (asrConfig) {
+    appState.asr.appId = asrConfig.appId
+    appState.asr.secretId = asrConfig.secretId
+    appState.asr.secretKey = asrConfig.secretKey
+  }
 
   // 加载已保存的配置并自动连接数字人
   const { loadAvatarConfig } = await import('./utils')

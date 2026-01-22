@@ -4,7 +4,7 @@
       v-model="inputText"
       placeholder="输入消息与数字人对话..."
       :disabled="!avatarConnected"
-      @keydown.enter.exact="handleSend"
+      @keydown.enter.exact.prevent="handleSend"
       ref="textareaRef"
     />
 
@@ -41,16 +41,8 @@ const appStore = inject<any>('appStore')!
 
 const inputText = ref('')
 const textareaRef = ref<HTMLTextAreaElement>()
-const asrText = ref('')
-
-// ASR Hook - 使用 reactive 对象
-const { isListening, start, stop } = useAsr({
-  provider: 'tx',
-  appId: appState.asr.appId,
-  secretId: appState.asr.secretId,
-  secretKey: appState.asr.secretKey,
-  vadSilenceTime: 300
-})
+const isListening = ref(false)
+let currentAsrInstance: { stop: () => void } | null = null
 
 const avatarConnected = computed(() => appState.avatar.connected)
 const canSend = computed(() => avatarConnected.value && inputText.value.trim())
@@ -59,45 +51,63 @@ async function handleSend() {
   if (!canSend.value) return
 
   appState.ui.text = inputText.value
+  inputText.value = ''
+
   await appStore.sendMessage()
 
-  inputText.value = ''
   await nextTick()
   textareaRef.value?.focus()
 }
 
 function handleVoiceInput() {
   if (isListening.value) {
-    stop()
-    appStore.stopVoiceInput()
-    if (asrText.value) {
-      inputText.value = asrText.value
-      asrText.value = ''
+    // 停止语音识别
+    if (currentAsrInstance) {
+      currentAsrInstance.stop()
+      currentAsrInstance = null
     }
+    isListening.value = false
+    appStore.stopVoiceInput()
   } else {
+    // 检查ASR配置
     if (!appState.asr.appId || !appState.asr.secretId || !appState.asr.secretKey) {
       alert('请先在设置中配置语音识别')
       return
     }
 
+    // 每次创建新的ASR实例（使用最新配置）
+    const { start, stop } = useAsr({
+      provider: 'tx',
+      appId: appState.asr.appId,
+      secretId: appState.asr.secretId,
+      secretKey: appState.asr.secretKey,
+      vadSilenceTime: 300
+    })
+
+    currentAsrInstance = { stop }
+    isListening.value = true
+
     appStore.startVoiceInput({
       onFinished: (text: string) => {
         inputText.value = text
-        asrText.value = ''
+        isListening.value = false
         appStore.stopVoiceInput()
       },
       onError: (error: any) => {
         console.error('语音识别错误:', error)
+        isListening.value = false
         appStore.stopVoiceInput()
       }
     })
 
     start({
       onFinished: (text: string) => {
-        asrText.value = text
         inputText.value = text
       },
-      onError: () => {}
+      onError: (error: any) => {
+        console.error('ASR错误:', error)
+        isListening.value = false
+      }
     })
   }
 }
